@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Android 14 (API 34) 起前台服务必须声明类型并持有对应权限，
+         否则 startForeground() 会抛 MissingForegroundServiceTypeException / SecurityException -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <application
         android:allowBackup="true"
@@ -26,13 +29,18 @@
             android:name=".MouseAccessibilityService"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
             android:enabled="true"
-            android:exported="false" >
+            android:exported="false"
+            android:foregroundServiceType="specialUse" >
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
             </intent-filter>
             <meta-data
                 android:name="android.accessibility-service"
                 android:resource="@xml/mouse_accessibility_service_config" />
+            <!-- specialUse 类型必须说明用途（Google Play 上架校验要求） -->
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="接收外部鼠标坐标事件并在屏幕上绘制鼠标指针悬浮窗" />
         </service>
     </application>
 </manifest>

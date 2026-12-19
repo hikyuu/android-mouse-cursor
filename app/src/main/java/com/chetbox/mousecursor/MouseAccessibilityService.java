@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.net.LocalServerSocket;
@@ -13,15 +14,18 @@ import android.net.LocalSocket;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
-import android.support.annotation.Nullable;
-import android.support.annotation.RequiresApi;
-import android.support.v4.app.NotificationCompat;
+import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.WindowManager.LayoutParams;
+
+import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.ServiceCompat;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -57,7 +61,15 @@ public class MouseAccessibilityService extends Service implements Choreographer.
     private final AtomicInteger localAccurateMode = new AtomicInteger(0);
     private Choreographer choreographer;
     private final AtomicBoolean gameMap = new AtomicBoolean(true);
+    private final AtomicBoolean started = new AtomicBoolean(false);
     private ReceiveThread receiveThread;
+    // 屏幕真实像素尺寸：PC 端发来的是 [0,1] 归一化坐标，在这里按本机屏幕还原
+    private int screenWidth = 0;
+    private int screenHeight = 0;
+
+    private static final String NOTIFICATION_CHANNEL_ID = "com.chetbox.mousecursor";
+    private static final String NOTIFICATION_CHANNEL_NAME = "鼠标指针服务";
+    private static final int NOTIFICATION_ID = 110;
 
     @Override
     @RequiresApi(api = Build.VERSION_CODES.O)
@@ -67,6 +79,13 @@ public class MouseAccessibilityService extends Service implements Choreographer.
         // 初始化 Choreographer
         choreographer = Choreographer.getInstance();
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+
+        // overlay 坐标基于整块屏幕(含系统栏)，所以取真实分辨率而非可用区域
+        DisplayMetrics metrics = new DisplayMetrics();
+        windowManager.getDefaultDisplay().getRealMetrics(metrics);
+        screenWidth = metrics.widthPixels;
+        screenHeight = metrics.heightPixels;
+        Log.i(TAG, "screen size: " + screenWidth + "x" + screenHeight);
 
         initMouseCursor();
         initAccurate();
@@ -84,20 +103,20 @@ public class MouseAccessibilityService extends Service implements Choreographer.
     public void doFrame(long frameTimeNanos) {
 //        Log.d(TAG, "同步");
         // 1. 更新视图位置（仅在 VSYNC 信号到来时执行）
-
         try {
-            if (localAccurateMode.get() != (gameMap.get()?1:0)) {
-                if (gameMap.get()) {
+            if (localAccurateMode.get() != 2 &&localAccurateMode.get() != (gameMap.get() ? 1 : 0)) {
+                 if (gameMap.get()) {
 //                    accurateView.setVisibility(View.VISIBLE);
                     cursorView.setVisibility(View.INVISIBLE);
+                    localAccurateMode.set(1);
                 } else {
-                    accurateView.setVisibility(View.INVISIBLE);
-                    cursorView.setVisibility(View.VISIBLE);
+                     accurateView.setVisibility(View.INVISIBLE);
+                     cursorView.setVisibility(View.VISIBLE);
+                     localAccurateMode.set(0);
                 }
-                localAccurateMode.set(gameMap.get()?1:0);
                 windowManager.updateViewLayout(accurateView, accurateLayout);
             }
-            windowManager.updateViewLayout(cursorView, cursorLayout);
+             windowManager.updateViewLayout(cursorView, cursorLayout);
         } catch (NumberFormatException e) {
             Log.e(TAG, "数据转换异常",e);
         }
@@ -113,8 +132,7 @@ public class MouseAccessibilityService extends Service implements Choreographer.
                 LayoutParams.WRAP_CONTENT,
                 LayoutParams.WRAP_CONTENT,
                 LayoutParams.TYPE_APPLICATION_OVERLAY,
-                LayoutParams.FLAG_DISMISS_KEYGUARD |
-                        LayoutParams.FLAG_LAYOUT_IN_SCREEN |
+                LayoutParams.FLAG_LAYOUT_IN_SCREEN |
                         LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT
         );
@@ -129,8 +147,7 @@ public class MouseAccessibilityService extends Service implements Choreographer.
                 LayoutParams.WRAP_CONTENT,
                 LayoutParams.WRAP_CONTENT,
                 LayoutParams.TYPE_APPLICATION_OVERLAY,
-                LayoutParams.FLAG_DISMISS_KEYGUARD |
-                        LayoutParams.FLAG_NOT_FOCUSABLE |
+                LayoutParams.FLAG_NOT_FOCUSABLE |
                         LayoutParams.FLAG_NOT_TOUCHABLE |
                         LayoutParams.FLAG_LAYOUT_IN_SCREEN |
                         LayoutParams.FLAG_LAYOUT_NO_LIMITS,
@@ -192,9 +209,16 @@ public class MouseAccessibilityService extends Service implements Choreographer.
                 while ((receivedData = reader.readLine()) != null) {
                     try {
                         JSONObject jsonObject = new JSONObject(receivedData);
-                        cursorLayout.x = jsonObject.getInt("x");
-                        cursorLayout.y = jsonObject.getInt("y");
+                        // 客户端发的是 [0,1] 归一化坐标，按本机屏幕真实尺寸还原。
+                        // 这样 PC 端改视频分辨率(1080/1920/original)都不会造成指针位置错位。
+                        final int px = (int) Math.round(jsonObject.getDouble("x") * screenWidth);
+                        final int py = (int) Math.round(jsonObject.getDouble("y") * screenHeight);
+                        cursorLayout.x = Math.max(0, Math.min(screenWidth - 1, px));
+                        cursorLayout.y = Math.max(0, Math.min(screenHeight - 1, py));
                         gameMap.set(jsonObject.getBoolean("gameMap"));
+                        if (localAccurateMode.get() == 2) {
+                            localAccurateMode.set(-1);
+                        }
                     }catch (JSONException e) {
                         Log.e(TAG, "JSON解析异常", e);
                         Log.e(TAG, "JSON数据:"+receivedData);
@@ -222,28 +246,19 @@ public class MouseAccessibilityService extends Service implements Choreographer.
             Runnable task = () -> {
                 try {
                     new Handler(getMainLooper()).post(() -> {
-                        boolean update = false;
                         if (localAccurateMode.get() == 0 && cursorX.get() == cursorLayout.x && cursorY.get() == cursorLayout.y) {
-                            cursorStopTime.incrementAndGet();
+                            if (cursorStopTime.get() < 5) {
+                                cursorStopTime.incrementAndGet();
+                                Log.d(TAG, "鼠标停止时间：" + cursorStopTime.get());
+                            } else {
+                                cursorView.setVisibility(View.INVISIBLE);
+                                localAccurateMode.set(2);
+                                windowManager.updateViewLayout(cursorView, cursorLayout);
+                            }
                         } else {
                             cursorStopTime.set(0);
                             cursorX.set(cursorLayout.x);
                             cursorY.set(cursorLayout.y);
-                        }
-                        if (localAccurateMode.get() != -1 && cursorStopTime.get() >= 5) {
-                            if (accurateView.getVisibility() == View.VISIBLE) {
-                                accurateView.setVisibility(View.INVISIBLE);
-                                update = true;
-                            }
-                            if (cursorView.getVisibility() == View.VISIBLE) {
-                                cursorView.setVisibility(View.INVISIBLE);
-                                update = true;
-                            }
-                            if (update) {
-                                windowManager.updateViewLayout(accurateView, accurateLayout);
-                                windowManager.updateViewLayout(cursorView, cursorLayout);
-                                localAccurateMode.set(-1);
-                            }
                         }
                     });
                 } catch (Exception e) {
@@ -265,43 +280,44 @@ public class MouseAccessibilityService extends Service implements Choreographer.
         }
     }
 
-    @RequiresApi(api = Build.VERSION_CODES.N)
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
 
         Log.d(TAG, "onStartCommand()");
-        if (cursorView.getWindowId() == null) {
-            windowManager.addView(cursorView, cursorLayout);
-            windowManager.addView(accurateView, accurateLayout);
-        }
-        String NOTIFICATION_CHANNEL_ID = "com.chetbox.mousecursor";
-        String channelName = "鼠标指针服务";
-        NotificationChannel chan = null;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            chan = new NotificationChannel(NOTIFICATION_CHANNEL_ID, channelName, NotificationManager.IMPORTANCE_NONE);
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            chan.setLightColor(Color.BLUE);
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            chan.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
-        }
+
         NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        assert manager != null;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (manager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel chan = new NotificationChannel(
+                    NOTIFICATION_CHANNEL_ID, NOTIFICATION_CHANNEL_NAME, NotificationManager.IMPORTANCE_NONE);
+            chan.setLightColor(Color.BLUE);
+            chan.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
             manager.createNotificationChannel(chan);
         }
-        NotificationCompat.Builder notificationBuilder = new NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID);
-        Notification notification = notificationBuilder.setOngoing(true)
+
+        Notification notification = new NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+                .setOngoing(true)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle("鼠标指针后台服务")
                 .setPriority(NotificationManager.IMPORTANCE_MIN)
                 .setCategory(Notification.CATEGORY_SERVICE)
                 .build();
-        startForeground(110, notification);
-        // 注册 VSYNC 回调
-        receiveThread.start();
-        choreographer.postFrameCallback(this);
+
+        // Android 14 起必须显式传入与 manifest 中 foregroundServiceType 一致的类型，否则会抛异常
+        int foregroundServiceType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                : 0;
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, foregroundServiceType);
+
+        // 服务被重复启动时只初始化一次视图与 VSYNC 回调
+        if (started.compareAndSet(false, true)) {
+            if (cursorView.getWindowId() == null) {
+                windowManager.addView(cursorView, cursorLayout);
+                windowManager.addView(accurateView, accurateLayout);
+            }
+            // 注册 VSYNC 回调
+            receiveThread.start();
+            choreographer.postFrameCallback(this);
+        }
         return START_STICKY;
     }
 
