@@ -8,7 +8,9 @@ Forked from https://github.com/chetbox/android-mouse-cursor. 现在仅负责“�
 
 - `MouseAccessibilityService` 是一个前台 `Service`（注意：它**不是** `AccessibilityService`，只是历史命名），通过
   `WindowManager` 添加 `TYPE_APPLICATION_OVERLAY` 悬浮窗来显示指针图案。
-- 指针位置由 `Choreographer` 的 VSYNC 回调（`doFrame`）逐帧同步，保证跟随流畅。
+- 只创建一个全屏透明 `TYPE_APPLICATION_OVERLAY` 悬浮窗；指针图案放在窗口内部的容器里。
+  接收线程收到坐标只更新 pending 最新值并调度下一帧 VSYNC，`doFrame` 每帧最多应用一次最新坐标到容器的
+  `translationX/Y`：不逐事件排队，不等待固定时间窗，也不再调用 `WindowManager.updateViewLayout`。
 - 坐标来自设备内的 **LocalSocket**（抽象命名空间 `mouse-cursor`），由外部进程发送。
 - 指针空闲约 5 秒后会自动隐藏，收到新坐标时再次显示。
 - `gameMap=true` 时显示 `accurate` 图案（用于需要更精准指向的场景），否则显示默认箭头图案。
@@ -21,11 +23,15 @@ Forked from https://github.com/chetbox/android-mouse-cursor. 现在仅负责“�
 1. 用 Android Studio 打开工程并安装到设备（或直接安装已打包的 APK）。
 2. 首次启动会跳转到“显示在其他应用上层”授权页，授予**悬浮窗权限**；授权后服务自动启动并显示指针。
 3. 不需要在“设置 > 无障碍”里开启本应用。
-4. 由外部程序连接 `mouse-cursor` socket 发送坐标（每行一条 JSON）：
+4. 由外部程序连接 `mouse-cursor` socket 发送固定 12 字节二进制帧（小端）：
 
-```json
-{"x": 320, "y": 480, "gameMap": false}
-```
+| 偏移 | 类型 | 含义 |
+| --- | --- | --- |
+| 0 | float32 | x，归一化到 `[0,1]` |
+| 4 | float32 | y，归一化到 `[0,1]` |
+| 8 | uint32 | flags，bit0 为 `gameMap` |
+
+> PC 端 `QtScrcpyCore` 与 Android APK 需要同步更新到二进制协议版本（旧版发送的是 `Hello` + JSON 行文本）。
 
 ## 兼容性
 
