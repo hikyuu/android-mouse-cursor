@@ -23,5 +23,19 @@
             android:id="@+id/accurateImage"
             android:src="@drawable/accurate"
             android:visibility="gone" />
+
+        <ImageView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:id="@+id/lolCursorImage"
+            android:src="@drawable/lol_cursor"
+            android:visibility="gone" />
+
+        <ImageView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:id="@+id/attackCursorImage"
+            android:src="@drawable/attack_cursor"
+            android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>

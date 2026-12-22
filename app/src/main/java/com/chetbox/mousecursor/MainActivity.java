@@ -1,10 +1,12 @@
 package com.chetbox.mousecursor;
 
 import android.app.Activity;
+import android.app.AppOpsManager;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Process;
 import android.provider.Settings;
 import androidx.annotation.RequiresApi;
 import android.os.Bundle;
@@ -55,6 +57,7 @@ public class MainActivity extends Activity {
                 startActivityForResult(intent, 4711);
             }else {
                 startService(new Intent(this, MouseAccessibilityService.class));
+                requestUsageStatsPermissionIfNeeded();
             }
         }
 
@@ -64,6 +67,33 @@ public class MainActivity extends Activity {
 //            Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
 //            startActivity(intent);
 //        }
+    }
+
+    private boolean hasUsageStatsPermission() {
+        AppOpsManager appOps = (AppOpsManager) getSystemService(Context.APP_OPS_SERVICE);
+        if (appOps == null) {
+            return false;
+        }
+        final int mode;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            mode = appOps.unsafeCheckOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), getPackageName());
+        } else {
+            mode = appOps.checkOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), getPackageName());
+        }
+        return mode == AppOpsManager.MODE_ALLOWED;
+    }
+
+    private void requestUsageStatsPermissionIfNeeded() {
+        if (hasUsageStatsPermission()) {
+            return;
+        }
+        try {
+            startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+        } catch (Exception e) {
+            Log.w("MainActivity", "ACTION_USAGE_ACCESS_SETTINGS failed: " + e.getMessage());
+        }
     }
 
     @Override
@@ -79,6 +109,7 @@ public class MainActivity extends Activity {
         if (requestCode == 4711) {
             if (Settings.canDrawOverlays(this)) {
                 startService(new Intent(this, MouseAccessibilityService.class));
+                requestUsageStatsPermissionIfNeeded();
             } else {
                 Log.e("MainActivity", "ACTION_MANAGE_OVERLAY_PERMISSION Permission Denied");
                 Toast.makeText(this, "ACTION_MANAGE_OVERLAY_PERMISSION Permission Denied", Toast.LENGTH_SHORT).show();
