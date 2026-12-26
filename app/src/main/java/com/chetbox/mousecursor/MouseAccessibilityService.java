@@ -67,6 +67,8 @@ public class MouseAccessibilityService extends Service implements Choreographer.
     private static final int CURSOR_FLAG_LOL_CURSOR = 0x8;
     // PC 端在普通攻击（普攻键按住 / 方位键拖动）期间置位：LOL 指针切换为红剑普攻指针
     private static final int CURSOR_FLAG_ATTACK_CURSOR = 0x10;
+    // PC 端只读回环探测：前 4 字节为无符号序号，收到后立即在同一 socket 回一行 {"type":"pong","seq":N}
+    private static final int CURSOR_FLAG_PING = 0x20;
     // lol_cursor.png 源图 128x128，箭头热点在左上角 (1,1)
     private static final float LOL_CURSOR_SOURCE_SIZE = 128f;
     private static final float LOL_CURSOR_HOTSPOT_X = 1f;
@@ -641,6 +643,23 @@ public class MouseAccessibilityService extends Service implements Choreographer.
         }
     }
 
+    private boolean writePongLine(OutputStream output, long sequence) {
+        if (output == null) {
+            return false;
+        }
+        try {
+            final String line = "{\"type\":\"pong\",\"seq\":" + sequence + "}\n";
+            synchronized (output) {
+                output.write(line.getBytes(StandardCharsets.UTF_8));
+                output.flush();
+            }
+            return true;
+        } catch (Exception e) {
+            Log.d(TAG, "pong write failed: " + e.getMessage());
+            return false;
+        }
+    }
+
     private class ServerThread implements Runnable {
         // 该线程所处理的Socket对应的输入流
         private final DataInputStream input;
@@ -677,11 +696,17 @@ public class MouseAccessibilityService extends Service implements Choreographer.
 
                 try {
                     packetBuffer.clear();
-                    // 客户端发的是 [0,1] 归一化坐标，按本机屏幕真实尺寸还原。
-                    // 这样 PC 端改视频分辨率(1080/1920/original)都不会造成指针位置错位。
-                    final float nx = packetBuffer.getFloat();
-                    final float ny = packetBuffer.getFloat();
+                    // 固定 12 字节：前 8 字节在普通帧里是 float x/y，在 PING 帧里是 uint32 序号 + 保留字段。
+                    // 先按原始 int 读出，避免 PING 帧的整型位模式被当作浮点解读而失真。
+                    final int raw0 = packetBuffer.getInt();
+                    final int raw1 = packetBuffer.getInt();
                     final int flags = packetBuffer.getInt();
+                    if ((flags & CURSOR_FLAG_PING) != 0) {
+                        // 只读回环探测：不移动指针、不改任何状态，立即回传序号
+                        final long sequence = raw0 & 0xffffffffL;
+                        writePongLine(output, sequence);
+                        continue;
+                    }
                     if ((flags & CURSOR_FLAG_SUBSCRIBE_FG) != 0 && !subscribedForeground) {
                         subscribedForeground = true;
                         subscribeForeground(output);
@@ -691,6 +716,10 @@ public class MouseAccessibilityService extends Service implements Choreographer.
                         keepWarm();
                         continue;
                     }
+                    // 客户端发的是 [0,1] 归一化坐标，按本机屏幕真实尺寸还原。
+                    // 这样 PC 端改视频分辨率(1080/1920/original)都不会造成指针位置错位。
+                    final float nx = Float.intBitsToFloat(raw0);
+                    final float ny = Float.intBitsToFloat(raw1);
                     final boolean gameMap = (flags & CURSOR_FLAG_GAME_MAP) != 0;
                     final boolean lolCursor = (flags & CURSOR_FLAG_LOL_CURSOR) != 0;
                     final boolean attackCursor = (flags & CURSOR_FLAG_ATTACK_CURSOR) != 0;

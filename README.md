@@ -37,7 +37,10 @@ Forked from https://github.com/chetbox/android-mouse-cursor. 现在仅负责“�
 | --- | --- | --- |
 | 0 | float32 | x，归一化到 `[0,1]` |
 | 4 | float32 | y，归一化到 `[0,1]` |
-| 8 | uint32 | flags：bit0 为 `gameMap`，bit1 为 `KEEPALIVE`（心跳，无坐标语义），bit2 为 `SUBSCRIBE_FG`（订阅前台包名），bit3 为 `LOL_CURSOR`（lolm 自定义映射时显示 LOL 端游指针），bit4 为 `ATTACK_CURSOR`（普通攻击期间显示红剑指针） |
+| 8 | uint32 | flags：bit0 为 `gameMap`，bit1 为 `KEEPALIVE`（心跳，无坐标语义），bit2 为 `SUBSCRIBE_FG`（订阅前台包名），bit3 为 `LOL_CURSOR`（lolm 自定义映射时显示 LOL 端游指针），bit4 为 `ATTACK_CURSOR`（普通攻击期间显示红剑指针），bit5 为 `PING`（只读回环探测） |
+
+- 只读回环：PC 发送 `flags = PING | KEEPALIVE`，前 4 字节（原 x 位置）写 uint32 序号，后 4 字节保留 0。服务不改指针坐标、不写剪贴板，立即在同一 `LocalSocket` 输出流回一行
+  `{"type":"pong","seq":123}\n`。同时带 `KEEPALIVE` 是为了兼容旧版 APK：旧版会按心跳帧忽略，不会移动指针（但不会回 pong，PC 侧超时即可判定旧版）。
 
 - 前台包名订阅：PC 发送 `flags = KEEPALIVE | SUBSCRIBE_FG`（坐标 0,0）后，服务启动前台轮询，
   并在包名变化时向同一 `LocalSocket` 的输出流写入一行 UTF-8 JSON：
