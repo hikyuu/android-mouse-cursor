@@ -1,6 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="light_blue_400">#FF29B6F6</color>
-    <color name="light_blue_600">#FF039BE5</color>
-    <color name="gray_400">#FFBDBDBD</color>
-    <color name="gray_600">#FF757575</color>
+    <!-- 校准卡色板：纸白 / 墨黑 / 印章红 / 石灰 / 铅线，取自应用内真实指针素材 -->
+    <color name="paper">#F2F3EE</color>
+    <color name="ink">#17181A</color>
+    <color name="seal_red">#C0140B</color>
+    <color name="seal_red_pressed">#A51109</color>
+    <color name="graphite">#65675F</color>
+    <color name="lead_line">#D5D7CE</color>
+    <color name="white">#FFFFFF</color>
 </resources>

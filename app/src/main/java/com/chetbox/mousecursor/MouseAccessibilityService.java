@@ -46,7 +46,9 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class MouseAccessibilityService extends Service implements Choreographer.FrameCallback {
@@ -136,6 +138,106 @@ public class MouseAccessibilityService extends Service implements Choreographer.
     private static final String NOTIFICATION_CHANNEL_ID = "com.chetbox.mousecursor";
     private static final String NOTIFICATION_CHANNEL_NAME = "鼠标指针服务";
     private static final int NOTIFICATION_ID = 110;
+
+    // 指针形态（供首页状态区展示）
+    public static final int MODE_ARROW = 0;
+    public static final int MODE_ACCURATE = 1;
+    public static final int MODE_LOL = 2;
+    public static final int MODE_ATTACK = 3;
+
+    // 进程内只读状态快照：主界面与前台服务在同一进程，直接读取即可
+    public static final class Status
+    {
+        public final boolean running;
+        public final int mode;
+        public final int clients;
+        public final long lastPcDataUptimeMs;
+
+        Status(boolean running, int mode, int clients, long lastPcDataUptimeMs)
+        {
+            this.running = running;
+            this.mode = mode;
+            this.clients = clients;
+            this.lastPcDataUptimeMs = lastPcDataUptimeMs;
+        }
+    }
+
+    private static final Object STATUS_LOCK = new Object();
+    private static boolean sRunning = false;
+    private static int sMode = MODE_ACCURATE;
+    private static final Set<Object> sClients = new HashSet<Object>();
+    private static long sLastPcDataUptimeMs = 0L;
+    private static volatile Status sStatus = new Status(false, MODE_ACCURATE, 0, 0L);
+
+    public static Status getStatus()
+    {
+        return sStatus;
+    }
+
+    private static void setRunningStatus(boolean running)
+    {
+        synchronized (STATUS_LOCK) {
+            sRunning = running;
+            publishStatusLocked();
+        }
+    }
+
+    private static void setPointerModeStatus(int mode)
+    {
+        synchronized (STATUS_LOCK) {
+            if (sMode == mode) {
+                return;
+            }
+            sMode = mode;
+            publishStatusLocked();
+        }
+    }
+
+    private static void registerClient(Object client)
+    {
+        synchronized (STATUS_LOCK) {
+            sClients.add(client);
+            publishStatusLocked();
+        }
+    }
+
+    private static void unregisterClient(Object client)
+    {
+        synchronized (STATUS_LOCK) {
+            if (sClients.remove(client)) {
+                publishStatusLocked();
+            }
+        }
+    }
+
+    // 服务停止时清空连接记录；旧连接线程随后退出时按对象身份移除，不会误减新连接
+    private static void clearClientsStatus()
+    {
+        synchronized (STATUS_LOCK) {
+            if (!sClients.isEmpty()) {
+                sClients.clear();
+                publishStatusLocked();
+            }
+        }
+    }
+
+    // 限频发布，避免高频鼠标帧反复分配快照；精确到约 250ms 足够状态展示使用
+    private static void markPcData()
+    {
+        final long now = SystemClock.uptimeMillis();
+        synchronized (STATUS_LOCK) {
+            if (sLastPcDataUptimeMs != 0L && now - sLastPcDataUptimeMs < 250) {
+                return;
+            }
+            sLastPcDataUptimeMs = now;
+            publishStatusLocked();
+        }
+    }
+
+    private static void publishStatusLocked()
+    {
+        sStatus = new Status(sRunning, sMode, sClients.size(), sLastPcDataUptimeMs);
+    }
 
     private final Runnable scheduleFrameRunnable = new Runnable() {
         @Override
@@ -232,6 +334,8 @@ public class MouseAccessibilityService extends Service implements Choreographer.
     @Override
     @RequiresApi(api = Build.VERSION_CODES.O)
     public void onDestroy() {
+        setRunningStatus(false);
+        clearClientsStatus();
         destroyed = true;
         stopForegroundMonitor();
         if (mainHandler != null) {
@@ -372,6 +476,16 @@ public class MouseAccessibilityService extends Service implements Choreographer.
             accurateImage.setVisibility((accurate && !lol) ? View.VISIBLE : View.GONE);
             lolCursorImage.setVisibility((lol && !attack) ? View.VISIBLE : View.GONE);
             attackCursorImage.setVisibility(attack ? View.VISIBLE : View.GONE);
+
+            final int mode;
+            if (lol) {
+                mode = attack ? MODE_ATTACK : MODE_LOL;
+            } else if (accurate) {
+                mode = MODE_ACCURATE;
+            } else {
+                mode = MODE_ARROW;
+            }
+            setPointerModeStatus(mode);
         }
 
         if (!cursorShown) {
@@ -445,6 +559,7 @@ public class MouseAccessibilityService extends Service implements Choreographer.
         appliedAccurate = true;
         cursorShown = true;
         lastActivityUptimeMs = SystemClock.uptimeMillis();
+        setPointerModeStatus(MODE_ACCURATE);
     }
 
     private final Runnable foregroundPollRunnable = new Runnable() {
@@ -672,6 +787,7 @@ public class MouseAccessibilityService extends Service implements Choreographer.
             Log.i(TAG, "连接成功建立！");
             input = new DataInputStream(socket.getInputStream());
             output = socket.getOutputStream();
+            registerClient(this);
         }
 
         @Override
@@ -683,57 +799,62 @@ public class MouseAccessibilityService extends Service implements Choreographer.
                 Log.w(TAG, "设置接收线程优先级失败: " + e.getMessage());
             }
 
-            while (!destroyed) {
-                try {
-                    input.readFully(packet);
-                } catch (EOFException e) {
-                    Log.i(TAG, "连接已关闭");
-                    break;
-                } catch (IOException e) {
-                    Log.e(TAG, "IO异常", e);
-                    break;
-                }
+            try {
+                while (!destroyed) {
+                    try {
+                        input.readFully(packet);
+                    } catch (EOFException e) {
+                        Log.i(TAG, "连接已关闭");
+                        break;
+                    } catch (IOException e) {
+                        Log.e(TAG, "IO异常", e);
+                        break;
+                    }
+                    markPcData();
 
-                try {
-                    packetBuffer.clear();
-                    // 固定 12 字节：前 8 字节在普通帧里是 float x/y，在 PING 帧里是 uint32 序号 + 保留字段。
-                    // 先按原始 int 读出，避免 PING 帧的整型位模式被当作浮点解读而失真。
-                    final int raw0 = packetBuffer.getInt();
-                    final int raw1 = packetBuffer.getInt();
-                    final int flags = packetBuffer.getInt();
-                    if ((flags & CURSOR_FLAG_PING) != 0) {
-                        // 只读回环探测：不移动指针、不改任何状态，立即回传序号
-                        final long sequence = raw0 & 0xffffffffL;
-                        writePongLine(output, sequence);
-                        continue;
+                    try {
+                        packetBuffer.clear();
+                        // 固定 12 字节：前 8 字节在普通帧里是 float x/y，在 PING 帧里是 uint32 序号 + 保留字段。
+                        // 先按原始 int 读出，避免 PING 帧的整型位模式被当作浮点解读而失真。
+                        final int raw0 = packetBuffer.getInt();
+                        final int raw1 = packetBuffer.getInt();
+                        final int flags = packetBuffer.getInt();
+                        if ((flags & CURSOR_FLAG_PING) != 0) {
+                            // 只读回环探测：不移动指针、不改任何状态，立即回传序号
+                            final long sequence = raw0 & 0xffffffffL;
+                            writePongLine(output, sequence);
+                            continue;
+                        }
+                        if ((flags & CURSOR_FLAG_SUBSCRIBE_FG) != 0 && !subscribedForeground) {
+                            subscribedForeground = true;
+                            subscribeForeground(output);
+                        }
+                        if ((flags & CURSOR_FLAG_KEEPALIVE) != 0) {
+                            // 心跳帧只做链路/线程保活，不更新指针坐标，也不重置空闲隐藏
+                            keepWarm();
+                            continue;
+                        }
+                        // 客户端发的是 [0,1] 归一化坐标，按本机屏幕真实尺寸还原。
+                        // 这样 PC 端改视频分辨率(1080/1920/original)都不会造成指针位置错位。
+                        final float nx = Float.intBitsToFloat(raw0);
+                        final float ny = Float.intBitsToFloat(raw1);
+                        final boolean gameMap = (flags & CURSOR_FLAG_GAME_MAP) != 0;
+                        final boolean lolCursor = (flags & CURSOR_FLAG_LOL_CURSOR) != 0;
+                        final boolean attackCursor = (flags & CURSOR_FLAG_ATTACK_CURSOR) != 0;
+                        final int px = (int) Math.round(nx * screenWidth);
+                        final int py = (int) Math.round(ny * screenHeight);
+                        final int clampedX = Math.max(0, Math.min(screenWidth - 1, px));
+                        final int clampedY = Math.max(0, Math.min(screenHeight - 1, py));
+                        enqueuePosition(clampedX, clampedY, gameMap, lolCursor, attackCursor);
+                    } catch (Exception e) {
+                        Log.e(TAG, "数据解析异常", e);
                     }
-                    if ((flags & CURSOR_FLAG_SUBSCRIBE_FG) != 0 && !subscribedForeground) {
-                        subscribedForeground = true;
-                        subscribeForeground(output);
-                    }
-                    if ((flags & CURSOR_FLAG_KEEPALIVE) != 0) {
-                        // 心跳帧只做链路/线程保活，不更新指针坐标，也不重置空闲隐藏
-                        keepWarm();
-                        continue;
-                    }
-                    // 客户端发的是 [0,1] 归一化坐标，按本机屏幕真实尺寸还原。
-                    // 这样 PC 端改视频分辨率(1080/1920/original)都不会造成指针位置错位。
-                    final float nx = Float.intBitsToFloat(raw0);
-                    final float ny = Float.intBitsToFloat(raw1);
-                    final boolean gameMap = (flags & CURSOR_FLAG_GAME_MAP) != 0;
-                    final boolean lolCursor = (flags & CURSOR_FLAG_LOL_CURSOR) != 0;
-                    final boolean attackCursor = (flags & CURSOR_FLAG_ATTACK_CURSOR) != 0;
-                    final int px = (int) Math.round(nx * screenWidth);
-                    final int py = (int) Math.round(ny * screenHeight);
-                    final int clampedX = Math.max(0, Math.min(screenWidth - 1, px));
-                    final int clampedY = Math.max(0, Math.min(screenHeight - 1, py));
-                    enqueuePosition(clampedX, clampedY, gameMap, lolCursor, attackCursor);
-                } catch (Exception e) {
-                    Log.e(TAG, "数据解析异常", e);
                 }
-            }
-            if (subscribedForeground) {
-                unsubscribeForeground(output);
+                if (subscribedForeground) {
+                    unsubscribeForeground(output);
+                }
+            } finally {
+                unregisterClient(this);
             }
         }
     }
@@ -798,6 +919,7 @@ public class MouseAccessibilityService extends Service implements Choreographer.
             receiveThread.start();
             mainHandler.postDelayed(idleCheckRunnable, IDLE_CHECK_INTERVAL_MS);
         }
+        setRunningStatus(true);
         return START_STICKY;
     }
 

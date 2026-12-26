@@ -1,7 +1,3 @@
 <resources>
-
-    <style name="Widget.AppTheme.MyView" parent="">
-        <item name="android:background">@color/gray_600</item>
-        <item name="exampleColor">@color/light_blue_600</item>
-    </style>
+    <!-- 应用只有浅色一套主题，夜间模式沿用 values 下的 AppTheme，不另写深色覆盖。 -->
 </resources>

@@ -1,6 +1,58 @@
 <resources>
     <string name="app_name">MouseCursor</string>
 
-    <string name="hello_world">Hello world!</string>
-    <string name="action_settings">Settings</string>
+    <!-- 顶部状态区 -->
+    <string name="state_checking">正在检查…</string>
+    <string name="state_no_overlay_headline">指针还画不出来。</string>
+    <string name="state_no_overlay_body">先开启悬浮窗权限，它才能浮在游戏画面上。</string>
+    <string name="action_open_overlay">开启悬浮窗权限</string>
+    <string name="state_service_stopped_headline">指针服务没有在跑。</string>
+    <string name="state_service_stopped_body">点下面的按钮重新启动它。</string>
+    <string name="action_start_service">启动指针服务</string>
+    <string name="state_ready_headline">指针已经准备好了。</string>
+    <string name="state_ready_body">在电脑上打开 QtScrcpy 并连接这台手机，就能用电脑鼠标控制它。</string>
+    <string name="state_connected_headline">电脑已经连上了。</string>
+    <string name="state_connected_accurate_body">现在是准心：固定在屏幕正中，不跟随鼠标。</string>
+    <string name="state_connected_arrow_body">现在是普通箭头：跟着电脑鼠标移动，5 秒不动会自己隐藏。</string>
+    <string name="state_connected_lol_body">现在是 LOL 指针：金色箭头跟着电脑鼠标移动。</string>
+    <string name="state_connected_attack_body">现在是普攻指针：松开普攻后会变回 LOL 指针。</string>
+
+    <!-- 开关和连接 -->
+    <string name="section_checks">开关和连接</string>
+    <string name="check_overlay_title">悬浮窗权限</string>
+    <string name="check_overlay_desc">让指针能浮在所有应用上面。</string>
+    <string name="check_service_title">指针服务</string>
+    <string name="check_service_desc">授权后自动启动，在后台保持指针显示。</string>
+    <string name="check_pc_title">电脑连接</string>
+    <string name="check_pc_desc">由电脑上的 QtScrcpy 控制指针。</string>
+    <string name="check_usage_title">使用情况访问（可选）</string>
+    <string name="check_usage_desc">只在自动切换键位脚本时用到，不影响指针显示。</string>
+    <string name="action_open_usage">开启使用情况访问</string>
+
+    <string name="status_enabled">已开启</string>
+    <string name="status_disabled">未开启</string>
+    <string name="status_running">运行中</string>
+    <string name="status_not_running">未运行</string>
+    <string name="status_connected">已连接</string>
+    <string name="status_waiting">等待连接</string>
+
+    <!-- 指针的四种样子 -->
+    <string name="section_specimens">指针的四种样子</string>
+    <string name="specimen_arrow_title">普通箭头</string>
+    <string name="specimen_arrow_desc">跟着电脑鼠标移动；5 秒不动会自己隐藏，再动一下又出现。</string>
+    <string name="specimen_arrow_cd">黄色普通箭头</string>
+    <string name="specimen_accurate_title">准心</string>
+    <string name="specimen_accurate_desc">指针服务的默认形态，固定在屏幕正中；开启鼠标移动映射时，电脑端的光标也会被锁到屏幕中心。</string>
+    <string name="specimen_accurate_cd">红色十字准心</string>
+    <string name="specimen_lol_title">LOL 指针</string>
+    <string name="specimen_lol_desc">用 LOL 手游键位脚本并开启自定义映射时出现：金色箭头跟着鼠标移动。</string>
+    <string name="specimen_lol_cd">金色 LOL 指针</string>
+    <string name="specimen_attack_title">普攻指针</string>
+    <string name="specimen_attack_desc">LOL 指针状态下按住普攻或拖动方向普攻时出现，松开就变回金色箭头。</string>
+    <string name="specimen_attack_cd">红色小剑普攻指针</string>
+
+    <!-- 底部说明 -->
+    <string name="note_scope">指针只负责显示，点击、滑动和键盘映射都由电脑上的 QtScrcpy 完成。</string>
+    <string name="note_no_accessibility">不需要在系统设置里开启无障碍服务。</string>
+    <string name="note_background">退出应用后指针服务仍在后台运行，通知栏会保留一条「鼠标指针后台服务」。</string>
 </resources>

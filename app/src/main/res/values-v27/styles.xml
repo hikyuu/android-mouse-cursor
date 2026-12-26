@@ -1,0 +1,6 @@
+<resources>
+    <!-- 应用只有浅色一套主题，夜间模式与日间保持一致；这里只补 API 27+ 的浅色导航栏图标。 -->
+    <style name="AppTheme" parent="AppThemeBase">
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>
