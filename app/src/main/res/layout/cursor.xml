@@ -37,5 +37,12 @@
             android:id="@+id/attackCursorImage"
             android:src="@drawable/attack_cursor"
             android:visibility="gone" />
+
+        <ImageView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:id="@+id/ctrlCursorImage"
+            android:src="@drawable/ctrl_cursor"
+            android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>

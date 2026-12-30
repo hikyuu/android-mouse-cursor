@@ -16,6 +16,7 @@
     <string name="state_connected_arrow_body">现在是普通箭头：跟着电脑鼠标移动，5 秒不动会自己隐藏。</string>
     <string name="state_connected_lol_body">现在是 LOL 指针：金色箭头跟着电脑鼠标移动。</string>
     <string name="state_connected_attack_body">现在是普攻指针：松开普攻后会变回 LOL 指针。</string>
+    <string name="state_connected_ctrl_body">现在是 Ctrl 指针：松开 Ctrl 后会变回 LOL 指针。</string>
 
     <!-- 开关和连接 -->
     <string name="section_checks">开关和连接</string>
@@ -36,8 +37,8 @@
     <string name="status_connected">已连接</string>
     <string name="status_waiting">等待连接</string>
 
-    <!-- 指针的四种样子 -->
-    <string name="section_specimens">指针的四种样子</string>
+    <!-- 指针的五种样子 -->
+    <string name="section_specimens">指针的五种样子</string>
     <string name="specimen_arrow_title">普通箭头</string>
     <string name="specimen_arrow_desc">跟着电脑鼠标移动；5 秒不动会自己隐藏，再动一下又出现。</string>
     <string name="specimen_arrow_cd">黄色普通箭头</string>
@@ -50,6 +51,9 @@
     <string name="specimen_attack_title">普攻指针</string>
     <string name="specimen_attack_desc">LOL 指针状态下按住普攻或拖动方向普攻时出现，松开就变回金色箭头。</string>
     <string name="specimen_attack_cd">红色小剑普攻指针</string>
+    <string name="specimen_ctrl_title">Ctrl 指针</string>
+    <string name="specimen_ctrl_desc">LOL 指针状态下按住 Ctrl 时出现，表示 Ctrl+左键会在鼠标位置直接注入触摸；松开就变回金色箭头。</string>
+    <string name="specimen_ctrl_cd">金色箭头加绿色激活圆指针</string>
 
     <!-- 底部说明 -->
     <string name="note_scope">指针只负责显示，点击、滑动和键盘映射都由电脑上的 QtScrcpy 完成。</string>

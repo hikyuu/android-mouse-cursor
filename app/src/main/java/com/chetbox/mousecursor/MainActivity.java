@@ -208,6 +208,9 @@ public class MainActivity extends Activity {
             case MouseAccessibilityService.MODE_ATTACK:
                 bodyRes = R.string.state_connected_attack_body;
                 break;
+            case MouseAccessibilityService.MODE_CTRL:
+                bodyRes = R.string.state_connected_ctrl_body;
+                break;
             case MouseAccessibilityService.MODE_ACCURATE:
             default:
                 bodyRes = R.string.state_connected_accurate_body;

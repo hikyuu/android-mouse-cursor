@@ -71,6 +71,8 @@ public class MouseAccessibilityService extends Service implements Choreographer.
     private static final int CURSOR_FLAG_ATTACK_CURSOR = 0x10;
     // PC 端只读回环探测：前 4 字节为无符号序号，收到后立即在同一 socket 回一行 {"type":"pong","seq":N}
     private static final int CURSOR_FLAG_PING = 0x20;
+    // PC 端在 MOBA 模式按住 Ctrl（Ctrl+左键直接注入触摸）期间置位：LOL 指针切换为绿色激活指针
+    private static final int CURSOR_FLAG_CTRL_CURSOR = 0x40;
     // lol_cursor.png 源图 128x128，箭头热点在左上角 (1,1)
     private static final float LOL_CURSOR_SOURCE_SIZE = 128f;
     private static final float LOL_CURSOR_HOTSPOT_X = 1f;
@@ -78,6 +80,9 @@ public class MouseAccessibilityService extends Service implements Choreographer.
     // attack_cursor.png 源图 128x128，红剑尖端热点在左上角 (1,3)
     private static final float ATTACK_CURSOR_HOTSPOT_X = 1f;
     private static final float ATTACK_CURSOR_HOTSPOT_Y = 3f;
+    // ctrl_cursor.png 源图 128x128（LoL usehoveractive_precise），箭头热点在左上角 (1,1)
+    private static final float CTRL_CURSOR_HOTSPOT_X = 1f;
+    private static final float CTRL_CURSOR_HOTSPOT_Y = 1f;
     private static final long FOREGROUND_POLL_INTERVAL_MS = 800;
     // 首次或授权后需要回看一段时间才能找到当前正在前台的应用
     private static final long FOREGROUND_INITIAL_LOOKBACK_MS = 24L * 60L * 60L * 1000L;
@@ -88,6 +93,7 @@ public class MouseAccessibilityService extends Service implements Choreographer.
     private ImageView accurateImage;
     private ImageView lolCursorImage;
     private ImageView attackCursorImage;
+    private ImageView ctrlCursorImage;
     private LayoutParams cursorLayout;
     private WindowManager windowManager;
     private LocalServerSocket serverSocket;
@@ -113,6 +119,7 @@ public class MouseAccessibilityService extends Service implements Choreographer.
     private boolean pendingGameMap = true;
     private boolean pendingLolCursor = false;
     private boolean pendingAttackCursor = false;
+    private boolean pendingCtrlCursor = false;
     private boolean hasPending = false;
     private boolean frameScheduled = false;
     private boolean keepWarmPosted = false;
@@ -124,6 +131,7 @@ public class MouseAccessibilityService extends Service implements Choreographer.
     private boolean appliedAccurate = true;
     private boolean appliedLolCursor = false;
     private boolean appliedAttackCursor = false;
+    private boolean appliedCtrlCursor = false;
     private int appliedWindowX = Integer.MIN_VALUE;
     private int appliedWindowY = Integer.MIN_VALUE;
     private int appliedCursorX = -1;
@@ -144,6 +152,7 @@ public class MouseAccessibilityService extends Service implements Choreographer.
     public static final int MODE_ACCURATE = 1;
     public static final int MODE_LOL = 2;
     public static final int MODE_ATTACK = 3;
+    public static final int MODE_CTRL = 4;
 
     // 进程内只读状态快照：主界面与前台服务在同一进程，直接读取即可
     public static final class Status
@@ -315,6 +324,7 @@ public class MouseAccessibilityService extends Service implements Choreographer.
         boolean gameMap;
         boolean lolCursor;
         boolean attackCursor;
+        boolean ctrlCursor;
         boolean hasData;
         synchronized (stateLock) {
             hasData = hasPending;
@@ -323,11 +333,12 @@ public class MouseAccessibilityService extends Service implements Choreographer.
             gameMap = pendingGameMap;
             lolCursor = pendingLolCursor;
             attackCursor = pendingAttackCursor;
+            ctrlCursor = pendingCtrlCursor;
             hasPending = false;
             frameScheduled = false;
         }
         if (hasData) {
-            applyPosition(x, y, gameMap, lolCursor, attackCursor);
+            applyPosition(x, y, gameMap, lolCursor, attackCursor, ctrlCursor);
         }
     }
 
@@ -365,7 +376,7 @@ public class MouseAccessibilityService extends Service implements Choreographer.
         return null;
     }
 
-    private void enqueuePosition(int px, int py, boolean gameMap, boolean lolCursor, boolean attackCursor) {
+    private void enqueuePosition(int px, int py, boolean gameMap, boolean lolCursor, boolean attackCursor, boolean ctrlCursor) {
         boolean needSchedule = false;
         synchronized (stateLock) {
             pendingX = px;
@@ -373,6 +384,7 @@ public class MouseAccessibilityService extends Service implements Choreographer.
             pendingGameMap = gameMap;
             pendingLolCursor = lolCursor;
             pendingAttackCursor = attackCursor;
+            pendingCtrlCursor = ctrlCursor;
             hasPending = true;
             if (!frameScheduled) {
                 frameScheduled = true;
@@ -435,22 +447,39 @@ public class MouseAccessibilityService extends Service implements Choreographer.
         return Math.round(height * ATTACK_CURSOR_HOTSPOT_Y / LOL_CURSOR_SOURCE_SIZE);
     }
 
+    private int ctrlHotspotOffsetX() {
+        Drawable drawable = ctrlCursorImage.getDrawable();
+        int width = drawable != null ? drawable.getIntrinsicWidth() : 0;
+        return Math.round(width * CTRL_CURSOR_HOTSPOT_X / LOL_CURSOR_SOURCE_SIZE);
+    }
+
+    private int ctrlHotspotOffsetY() {
+        Drawable drawable = ctrlCursorImage.getDrawable();
+        int height = drawable != null ? drawable.getIntrinsicHeight() : 0;
+        return Math.round(height * CTRL_CURSOR_HOTSPOT_Y / LOL_CURSOR_SOURCE_SIZE);
+    }
+
     // 仅在主线程、每个 VSYNC 最多调用一次：把该帧前的最新坐标应用到 translation，
     // 不逐事件排队，也不再调用 WindowManager.updateViewLayout
-    private void applyPosition(int x, int y, boolean gameMap, boolean lolCursor, boolean attackCursor) {
+    private void applyPosition(int x, int y, boolean gameMap, boolean lolCursor, boolean attackCursor, boolean ctrlCursor) {
         if (destroyed) {
             return;
         }
         final boolean accurate = gameMap;
         final boolean lol = lolCursor;
-        final boolean attack = lol && attackCursor;
+        // Ctrl+左键直接注入触摸期间优先显示 Ctrl 指针，其次才是普攻红剑
+        final boolean ctrl = lol && ctrlCursor;
+        final boolean attack = lol && attackCursor && !ctrl;
         final int targetX;
         final int targetY;
         if (lol) {
             // gameMap 置位时居中显示，否则像默认箭头一样跟随鼠标坐标
             final int baseX = accurate ? screenWidth / 2 : x;
             final int baseY = accurate ? screenHeight / 2 : y;
-            if (attack) {
+            if (ctrl) {
+                targetX = baseX - ctrlHotspotOffsetX();
+                targetY = baseY - ctrlHotspotOffsetY();
+            } else if (attack) {
                 targetX = baseX - attackHotspotOffsetX();
                 targetY = baseY - attackHotspotOffsetY();
             } else {
@@ -468,18 +497,25 @@ public class MouseAccessibilityService extends Service implements Choreographer.
 
         final long now = SystemClock.uptimeMillis();
 
-        if (accurate != appliedAccurate || lol != appliedLolCursor || attack != appliedAttackCursor) {
+        if (accurate != appliedAccurate || lol != appliedLolCursor || attack != appliedAttackCursor
+                || ctrl != appliedCtrlCursor) {
             appliedAccurate = accurate;
             appliedLolCursor = lol;
             appliedAttackCursor = attack;
+            appliedCtrlCursor = ctrl;
             cursorImage.setVisibility((!accurate && !lol) ? View.VISIBLE : View.GONE);
             accurateImage.setVisibility((accurate && !lol) ? View.VISIBLE : View.GONE);
-            lolCursorImage.setVisibility((lol && !attack) ? View.VISIBLE : View.GONE);
+            lolCursorImage.setVisibility((lol && !ctrl && !attack) ? View.VISIBLE : View.GONE);
             attackCursorImage.setVisibility(attack ? View.VISIBLE : View.GONE);
+            ctrlCursorImage.setVisibility(ctrl ? View.VISIBLE : View.GONE);
 
             final int mode;
             if (lol) {
-                mode = attack ? MODE_ATTACK : MODE_LOL;
+                if (ctrl) {
+                    mode = MODE_CTRL;
+                } else {
+                    mode = attack ? MODE_ATTACK : MODE_LOL;
+                }
             } else if (accurate) {
                 mode = MODE_ACCURATE;
             } else {
@@ -529,6 +565,7 @@ public class MouseAccessibilityService extends Service implements Choreographer.
         accurateImage = cursorView.findViewById(R.id.accurateImage);
         lolCursorImage = cursorView.findViewById(R.id.lolCursorImage);
         attackCursorImage = cursorView.findViewById(R.id.attackCursorImage);
+        ctrlCursorImage = cursorView.findViewById(R.id.ctrlCursorImage);
 
         // 全屏透明悬浮窗只创建一次；指针在窗口内部用 translation 移动，避免每次移动都触发 WMS relayout
         cursorLayout = new LayoutParams(
@@ -550,6 +587,7 @@ public class MouseAccessibilityService extends Service implements Choreographer.
         accurateImage.setVisibility(View.VISIBLE);
         lolCursorImage.setVisibility(View.GONE);
         attackCursorImage.setVisibility(View.GONE);
+        ctrlCursorImage.setVisibility(View.GONE);
         int initX = centeredX(accurateImage);
         int initY = centeredY(accurateImage);
         cursorContainer.setTranslationX(initX);
@@ -705,6 +743,10 @@ public class MouseAccessibilityService extends Service implements Choreographer.
         if (bestPackage == null) {
             return;
         }
+        if (getPackageName().equals(bestPackage)) {
+            // 忽略自身（MainActivity/StartServiceActivity）短暂切前台，避免触发 PC 端键位脚本切换
+            return;
+        }
         foregroundLastEventTimeMs = bestTime;
         if (!bestPackage.equals(foregroundLastPackage)) {
             foregroundLastPackage = bestPackage;
@@ -841,11 +883,12 @@ public class MouseAccessibilityService extends Service implements Choreographer.
                         final boolean gameMap = (flags & CURSOR_FLAG_GAME_MAP) != 0;
                         final boolean lolCursor = (flags & CURSOR_FLAG_LOL_CURSOR) != 0;
                         final boolean attackCursor = (flags & CURSOR_FLAG_ATTACK_CURSOR) != 0;
+                        final boolean ctrlCursor = (flags & CURSOR_FLAG_CTRL_CURSOR) != 0;
                         final int px = (int) Math.round(nx * screenWidth);
                         final int py = (int) Math.round(ny * screenHeight);
                         final int clampedX = Math.max(0, Math.min(screenWidth - 1, px));
                         final int clampedY = Math.max(0, Math.min(screenHeight - 1, py));
-                        enqueuePosition(clampedX, clampedY, gameMap, lolCursor, attackCursor);
+                        enqueuePosition(clampedX, clampedY, gameMap, lolCursor, attackCursor, ctrlCursor);
                     } catch (Exception e) {
                         Log.e(TAG, "数据解析异常", e);
                     }

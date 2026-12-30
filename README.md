@@ -19,7 +19,8 @@ Forked from https://github.com/chetbox/android-mouse-cursor. 现在仅负责“�
 - `gameMap=true` 时显示 `accurate` 图案（用于需要更精准指向的场景），否则显示默认箭头图案；
   若置位 `LOL_CURSOR` 位（脚本声明 `"cursor": "lol"` 且处于自定义映射模式时由 PC 端发送），则改为显示
   LOL 端游风格的金色指针（`lol_cursor`，箭头尖端对齐坐标点；单独置位时跟随鼠标，与 `gameMap` 同时置位时居中）；
-  此时若再置位 `ATTACK_CURSOR` 位（普攻键按住或方位键拖动普攻期间），切换为红剑普攻指针（`attack_cursor`）。
+  此时若再置位 `ATTACK_CURSOR` 位（普攻键按住或方位键拖动普攻期间），切换为红剑普攻指针（`attack_cursor`）；
+  若再置位 `CTRL_CURSOR` 位（MOBA 模式按住 Ctrl 期间），切换为金色箭头加绿色激活圆的 Ctrl 指针（`ctrl_cursor`，来源 LoL `usehoveractive_precise`），Ctrl 与普攻同时置位时以 Ctrl 指针优先。
 
 > 说明：本仓库**已移除**原版的“通过无障碍服务点击 View”逻辑，因此不再具备点击能力；
 > 坐标传输方式也从原版的 UDP 改为了 LocalSocket（仓库中已无 `mouse_udp_client.py`）。
@@ -37,7 +38,7 @@ Forked from https://github.com/chetbox/android-mouse-cursor. 现在仅负责“�
 | --- | --- | --- |
 | 0 | float32 | x，归一化到 `[0,1]` |
 | 4 | float32 | y，归一化到 `[0,1]` |
-| 8 | uint32 | flags：bit0 为 `gameMap`，bit1 为 `KEEPALIVE`（心跳，无坐标语义），bit2 为 `SUBSCRIBE_FG`（订阅前台包名），bit3 为 `LOL_CURSOR`（lolm 自定义映射时显示 LOL 端游指针），bit4 为 `ATTACK_CURSOR`（普通攻击期间显示红剑指针），bit5 为 `PING`（只读回环探测） |
+| 8 | uint32 | flags：bit0 为 `gameMap`，bit1 为 `KEEPALIVE`（心跳，无坐标语义），bit2 为 `SUBSCRIBE_FG`（订阅前台包名），bit3 为 `LOL_CURSOR`（lolm 自定义映射时显示 LOL 端游指针），bit4 为 `ATTACK_CURSOR`（普通攻击期间显示红剑指针），bit5 为 `PING`（只读回环探测），bit6 为 `CTRL_CURSOR`（MOBA 按住 Ctrl 期间显示 Ctrl 指针） |
 
 - 只读回环：PC 发送 `flags = PING | KEEPALIVE`，前 4 字节（原 x 位置）写 uint32 序号，后 4 字节保留 0。服务不改指针坐标、不写剪贴板，立即在同一 `LocalSocket` 输出流回一行
   `{"type":"pong","seq":123}\n`。同时带 `KEEPALIVE` 是为了兼容旧版 APK：旧版会按心跳帧忽略，不会移动指针（但不会回 pong，PC 侧超时即可判定旧版）。
