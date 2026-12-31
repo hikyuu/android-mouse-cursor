@@ -15,7 +15,8 @@ Forked from https://github.com/chetbox/android-mouse-cursor. 现在仅负责“�
 - PC 端连接期间会周期性发送 `KEEPALIVE` 心跳帧（默认约 100ms）：Android 端不更新坐标、
   不重置空闲隐藏，只在指针可见且处于箭头模式时做轻量重绘，避免主线程/RenderThread/传输链路
   空闲休眠后恢复时产生首帧唤醒调度开销。
-- 指针空闲约 5 秒后会自动隐藏，收到新坐标时再次显示。
+- 指针空闲约 5 秒后会自动隐藏（准心模式同样适用），收到新坐标或 `ACTIVITY` 活动心跳时再次显示；
+  PC 端在隐藏光标（准心）模式下会随鼠标移动限频发送 `ACTIVITY`，保证准心隐藏后鼠标一动就恢复。
 - `gameMap=true` 时显示 `accurate` 图案（用于需要更精准指向的场景），否则显示默认箭头图案；
   若置位 `LOL_CURSOR` 位（脚本声明 `"cursor": "lol"` 且处于自定义映射模式时由 PC 端发送），则改为显示
   LOL 端游风格的金色指针（`lol_cursor`，箭头尖端对齐坐标点；单独置位时跟随鼠标，与 `gameMap` 同时置位时居中）；
@@ -38,7 +39,7 @@ Forked from https://github.com/chetbox/android-mouse-cursor. 现在仅负责“�
 | --- | --- | --- |
 | 0 | float32 | x，归一化到 `[0,1]` |
 | 4 | float32 | y，归一化到 `[0,1]` |
-| 8 | uint32 | flags：bit0 为 `gameMap`，bit1 为 `KEEPALIVE`（心跳，无坐标语义），bit2 为 `SUBSCRIBE_FG`（订阅前台包名），bit3 为 `LOL_CURSOR`（lolm 自定义映射时显示 LOL 端游指针），bit4 为 `ATTACK_CURSOR`（普通攻击期间显示红剑指针），bit5 为 `PING`（只读回环探测），bit6 为 `CTRL_CURSOR`（MOBA 按住 Ctrl 期间显示 Ctrl 指针） |
+| 8 | uint32 | flags：bit0 为 `gameMap`，bit1 为 `KEEPALIVE`（心跳，无坐标语义），bit2 为 `SUBSCRIBE_FG`（订阅前台包名），bit3 为 `LOL_CURSOR`（lolm 自定义映射时显示 LOL 端游指针），bit4 为 `ATTACK_CURSOR`（普通攻击期间显示红剑指针），bit5 为 `PING`（只读回环探测），bit6 为 `CTRL_CURSOR`（MOBA 按住 Ctrl 期间显示 Ctrl 指针），bit7 为 `ACTIVITY`（与 `KEEPALIVE` 同用，仅刷新空闲隐藏计时并重新显示指针，旧版 APK 按心跳忽略） |
 
 - 只读回环：PC 发送 `flags = PING | KEEPALIVE`，前 4 字节（原 x 位置）写 uint32 序号，后 4 字节保留 0。服务不改指针坐标、不写剪贴板，立即在同一 `LocalSocket` 输出流回一行
   `{"type":"pong","seq":123}\n`。同时带 `KEEPALIVE` 是为了兼容旧版 APK：旧版会按心跳帧忽略，不会移动指针（但不会回 pong，PC 侧超时即可判定旧版）。
