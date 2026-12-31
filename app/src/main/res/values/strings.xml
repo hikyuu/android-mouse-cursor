@@ -12,9 +12,9 @@
     <string name="state_ready_headline">指针已经准备好了。</string>
     <string name="state_ready_body">在电脑上打开 QtScrcpy 并连接这台手机，就能用电脑鼠标控制它。</string>
     <string name="state_connected_headline">电脑已经连上了。</string>
-    <string name="state_connected_accurate_body">现在是准心：固定在屏幕正中，不跟随鼠标；5 秒不动会自己隐藏。</string>
+    <string name="state_connected_accurate_body">现在是准心：固定在屏幕正中，不跟随鼠标；待机时保持显示。</string>
     <string name="state_connected_arrow_body">现在是普通箭头：跟着电脑鼠标移动，5 秒不动会自己隐藏。</string>
-    <string name="state_connected_lol_body">现在是 LOL 指针：金色箭头跟着电脑鼠标移动。</string>
+    <string name="state_connected_lol_body">现在是 LOL 指针：金色箭头跟着电脑鼠标移动，待机时不会隐藏。</string>
     <string name="state_connected_attack_body">现在是普攻指针：松开普攻后会变回 LOL 指针。</string>
     <string name="state_connected_ctrl_body">现在是 Ctrl 指针：松开 Ctrl 后会变回 LOL 指针。</string>
 

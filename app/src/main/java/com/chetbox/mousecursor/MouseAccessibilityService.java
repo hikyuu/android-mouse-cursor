@@ -73,8 +73,6 @@ public class MouseAccessibilityService extends Service implements Choreographer.
     private static final int CURSOR_FLAG_PING = 0x20;
     // PC 端在 MOBA 模式按住 Ctrl（Ctrl+左键直接注入触摸）期间置位：LOL 指针切换为绿色激活指针
     private static final int CURSOR_FLAG_CTRL_CURSOR = 0x40;
-    // PC 端鼠标移动活动信号（与 KEEPALIVE 同时置位）：重置空闲隐藏并重新显示指针，不更新坐标
-    private static final int CURSOR_FLAG_ACTIVITY = 0x80;
     // lol_cursor.png 源图 128x128，箭头热点在左上角 (1,1)
     private static final float LOL_CURSOR_SOURCE_SIZE = 128f;
     private static final float LOL_CURSOR_HOTSPOT_X = 1f;
@@ -125,7 +123,6 @@ public class MouseAccessibilityService extends Service implements Choreographer.
     private boolean hasPending = false;
     private boolean frameScheduled = false;
     private boolean keepWarmPosted = false;
-    private boolean activityPosted = false;
 
     private final AtomicBoolean started = new AtomicBoolean(false);
     private volatile boolean destroyed = false;
@@ -277,23 +274,6 @@ public class MouseAccessibilityService extends Service implements Choreographer.
         }
     };
 
-    private final Runnable cursorActivityRunnable = new Runnable() {
-        @Override
-        public void run() {
-            synchronized (stateLock) {
-                activityPosted = false;
-            }
-            if (destroyed) {
-                return;
-            }
-            lastActivityUptimeMs = SystemClock.uptimeMillis();
-            if (!cursorShown) {
-                cursorView.setVisibility(View.VISIBLE);
-                cursorShown = true;
-            }
-        }
-    };
-
     private final Runnable idleCheckRunnable = new Runnable() {
         @Override
         public void run() {
@@ -372,7 +352,6 @@ public class MouseAccessibilityService extends Service implements Choreographer.
         if (mainHandler != null) {
             mainHandler.removeCallbacks(scheduleFrameRunnable);
             mainHandler.removeCallbacks(keepWarmRunnable);
-            mainHandler.removeCallbacks(cursorActivityRunnable);
             mainHandler.removeCallbacks(idleCheckRunnable);
         }
         if (choreographer != null) {
@@ -428,20 +407,6 @@ public class MouseAccessibilityService extends Service implements Choreographer.
         }
         if (needPost) {
             mainHandler.post(keepWarmRunnable);
-        }
-    }
-
-    // 接收线程收到 ACTIVITY 活动帧时调用：唤醒主线程刷新空闲计时并重新显示指针
-    private void postCursorActivity() {
-        boolean needPost = false;
-        synchronized (stateLock) {
-            if (!activityPosted) {
-                activityPosted = true;
-                needPost = true;
-            }
-        }
-        if (needPost) {
-            mainHandler.post(cursorActivityRunnable);
         }
     }
 
@@ -572,14 +537,19 @@ public class MouseAccessibilityService extends Service implements Choreographer.
             cursorContainer.setTranslationY(targetY);
         }
 
-        appliedCursorX = x;
-        appliedCursorY = y;
-        // 任意非心跳坐标帧都视为活动：准心坐标固定在中心，不能只看坐标变化
-        lastActivityUptimeMs = now;
+        if (accurate) {
+            // 准心模式不做空闲隐藏
+            lastActivityUptimeMs = now;
+        } else if (x != appliedCursorX || y != appliedCursorY) {
+            appliedCursorX = x;
+            appliedCursorY = y;
+            lastActivityUptimeMs = now;
+        }
     }
 
     private void checkIdleAndHide() {
-        if (!cursorShown) {
+        if (!cursorShown || appliedAccurate || appliedLolCursor) {
+            // 游戏内（准心 / LOL 指针）待机时保持显示，只在普通箭头模式下空闲隐藏
             return;
         }
         if (SystemClock.uptimeMillis() - lastActivityUptimeMs >= IDLE_HIDE_TIMEOUT_MS) {
@@ -903,13 +873,8 @@ public class MouseAccessibilityService extends Service implements Choreographer.
                             subscribeForeground(output);
                         }
                         if ((flags & CURSOR_FLAG_KEEPALIVE) != 0) {
-                            if ((flags & CURSOR_FLAG_ACTIVITY) != 0) {
-                                // 活动心跳：只刷新空闲计时/重新显示，不更新指针坐标
-                                postCursorActivity();
-                            } else {
-                                // 心跳帧只做链路/线程保活，不更新指针坐标，也不重置空闲隐藏
-                                keepWarm();
-                            }
+                            // 心跳帧只做链路/线程保活，不更新指针坐标，也不重置空闲隐藏
+                            keepWarm();
                             continue;
                         }
                         // 客户端发的是 [0,1] 归一化坐标，按本机屏幕真实尺寸还原。
