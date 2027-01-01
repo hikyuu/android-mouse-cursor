@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通知栏小图标：单枚指针箭头剪影（系统按 alpha 着色）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:scaleX="0.3452"
+        android:scaleY="0.3452"
+        android:translateX="-6.33"
+        android:translateY="-6.24">
+        <path
+            android:pathData="M34.2,29.3L34.2,69.3L44.4,61.7L51.8,75.5L59.6,71.5L52.6,58.1L69.2,57.7Z"
+            android:fillColor="#FFFFFFFF"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="1.6"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>
